@@ -46,7 +46,7 @@ details{font-size:12px;color:var(--mut);max-width:380px;text-align:left}
  <div class="qrbox" id="qb1"></div><div class="note">このQRコードから相手もアプリを開けます</div>
 </div>
 <div id="game" class="screen hidden">
- <header><span id="room"></span><button class="sub" id="leave">退室</button></header>
+ <header><span id="room"></span><span><button class="sub" id="snd">🔊</button><button class="sub" id="leave">退室</button></span></header>
  <div id="score" style="justify-content:center"><span id="n1"></span><b id="w1">0</b><span>-</span><b id="w2">0</b><span id="n2"></span><span id="dr" style="font-size:12px;color:var(--mut)"></span></div>
  <canvas id="cv"></canvas>
  <div id="panel">
@@ -77,6 +77,26 @@ function roleOf(f){const s=[...f].sort((a,b)=>a-b);
  if(s[1]===s[2])return{s:s[0],t:'目 '+s[0]};
  return null}
 
+/* ---------- サウンド（WebAudioで合成） ---------- */
+let AC=null,mute=false,rollG=null,nbuf=null;
+try{mute=localStorage.getItem('cc_mute')==='1'}catch(e){}
+function unlock(){try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();
+ const n=AC.sampleRate,d0=(nbuf=AC.createBuffer(1,n,AC.sampleRate)).getChannelData(0);for(let i=0;i<n;i++)d0[i]=Math.random()*2-1;
+ const src=AC.createBufferSource();src.buffer=nbuf;src.loop=true;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=650;
+ rollG=AC.createGain();rollG.gain.value=0;src.connect(lp);lp.connect(rollG);rollG.connect(AC.destination);src.start()}
+ if(AC.state==='suspended')AC.resume()}catch(e){}}
+function hit(v,k){if(!AC||mute||AC.state!=='running')return;const vol=Math.min(1,v/11);if(vol<.05)return;
+ const t=AC.currentTime,base={f:190,w:520,d:1050}[k||'f']*(.85+Math.random()*.3);
+ const o=AC.createOscillator(),g=AC.createGain();o.type=k==='d'?'square':'triangle';
+ o.frequency.setValueAtTime(base,t);o.frequency.exponentialRampToValueAtTime(base*.55,t+.09);
+ g.gain.setValueAtTime(vol*(k==='d'?.1:.35),t);g.gain.exponentialRampToValueAtTime(.001,t+(k==='w'?.16:.09));
+ o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+.2);
+ const s=AC.createBufferSource();s.buffer=nbuf;const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=base*3.5;bp.Q.value=1.2;
+ const g2=AC.createGain();g2.gain.setValueAtTime(vol*.5,t);g2.gain.exponentialRampToValueAtTime(.001,t+.05);
+ s.connect(bp);bp.connect(g2);g2.connect(AC.destination);s.start(t,Math.random()*.9,.06)}
+function updRoll(){if(!rollG)return;let sp=0;if(sim)dice.forEach(d=>{if(d.b.position.y<1.2)sp=Math.max(sp,d.b.velocity.length())});
+ rollG.gain.setTargetAtTime(mute?0:Math.min(.16,Math.max(0,sp-.6)*.018),AC.currentTime,.06)}
+
 /* ---------- 3D & 物理 ---------- */
 const R0=3,cv=$('cv');
 let rend,cam,scene,world,dice=[],rnd=Math.random;
@@ -92,20 +112,29 @@ function init3d(){
  scene.add(new THREE.AmbientLight(0xffffff,.65));
  const L=new THREE.DirectionalLight(0xfff0d8,.9);L.position.set(3,9,4);L.castShadow=true;L.shadow.mapSize.set(1024,1024);
  Object.assign(L.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:25});scene.add(L);
- const fl=new THREE.Mesh(new THREE.CircleGeometry(R0,48),new THREE.MeshStandardMaterial({color:0x1d4a3a,roughness:.9}));fl.rotation.x=-Math.PI/2;fl.receiveShadow=true;scene.add(fl);
- const wl=new THREE.Mesh(new THREE.CylinderGeometry(R0+.1,R0+.1,1.6,48,1,true),new THREE.MeshStandardMaterial({color:0x7d1d1d,side:THREE.DoubleSide,roughness:.5}));wl.position.y=.8;scene.add(wl);
- const rim=new THREE.Mesh(new THREE.TorusGeometry(R0+.1,.1,12,48),new THREE.MeshStandardMaterial({color:0xb8862f,metalness:.5,roughness:.4}));rim.rotation.x=Math.PI/2;rim.position.y=1.6;scene.add(rim);
- world=new CANNON.World();world.gravity.set(0,-38,0);world.solver.iterations=14;
+ const K=.08,prof=[];for(let i=0;i<=24;i++){const r=R0*i/24;prof.push(new THREE.Vector2(r,K*r*r))}
+ const fl=new THREE.Mesh(new THREE.LatheGeometry(prof,48),new THREE.MeshStandardMaterial({color:0x1d4a3a,roughness:.9,side:THREE.DoubleSide}));fl.receiveShadow=true;scene.add(fl);
+ const wl=new THREE.Mesh(new THREE.CylinderGeometry(R0+.1,R0+.1,2.4,48,1,true),new THREE.MeshStandardMaterial({color:0x7d1d1d,side:THREE.DoubleSide,roughness:.5}));wl.position.y=1.2;scene.add(wl);
+ const rim=new THREE.Mesh(new THREE.TorusGeometry(R0+.1,.1,12,48),new THREE.MeshStandardMaterial({color:0xb8862f,metalness:.5,roughness:.4}));rim.rotation.x=Math.PI/2;rim.position.y=2.4;scene.add(rim);
+ world=new CANNON.World();world.gravity.set(0,-30,0);world.solver.iterations=14;
  world.defaultContactMaterial.friction=.35;world.defaultContactMaterial.restitution=.4;
- const fb=new CANNON.Body({mass:0});fb.addShape(new CANNON.Plane());fb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),-Math.PI/2);world.add(fb);
- const cb=new CANNON.Body({mass:0});cb.addShape(new CANNON.Plane());cb.position.y=6.5;cb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),Math.PI/2);world.add(cb);
- const N=18,T=.3;for(let i=0;i<N;i++){const a=i/N*Math.PI*2,b=new CANNON.Body({mass:0});
+ const mD=new CANNON.Material('d'),mF=new CANNON.Material('f');world.addContactMaterial(new CANNON.ContactMaterial(mD,mF,{friction:.2,restitution:.45}));
+ const fb=new CANNON.Body({mass:0,material:mF});fb.userKind='f';fb.addShape(new CANNON.Plane());fb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),-Math.PI/2);world.add(fb);
+ const cb=new CANNON.Body({mass:0,material:mF});cb.userKind='w';cb.addShape(new CANNON.Plane());cb.position.y=6.5;cb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),Math.PI/2);world.add(cb);
+ const N=18,T=.3;for(let i=0;i<N;i++){const a=i/N*Math.PI*2,b=new CANNON.Body({mass:0,material:mF});b.userKind='w';
   b.addShape(new CANNON.Box(new CANNON.Vec3((R0+T)*Math.tan(Math.PI/N)+.12,3.25,T)));
   b.position.set(Math.cos(a)*(R0+T),3.25,Math.sin(a)*(R0+T));b.quaternion.setFromAxisAngle(new CANNON.Vec3(0,1,0),-a-Math.PI/2);world.add(b)}
+ const rs=[0,.8,1.6,2.3,3.0],N2=24;for(let k=0;k<4;k++){const r1=rs[k],r2=rs[k+1],h1=K*r1*r1,h2=K*r2*r2,dr=r2-r1,dh=h2-h1,L=Math.hypot(dr,dh),rm=(r1+r2)/2,hm=(h1+h2)/2,th=.2;
+  for(let i=0;i<N2;i++){const a=i/N2*Math.PI*2,u=new THREE.Vector3(Math.cos(a),0,Math.sin(a)),t=new THREE.Vector3(-Math.sin(a),0,Math.cos(a));
+   const sv=u.clone().multiplyScalar(dr/L).add(new THREE.Vector3(0,dh/L,0)),n=u.clone().multiplyScalar(-dh/L).add(new THREE.Vector3(0,dr/L,0));
+   let m=new THREE.Matrix4().makeBasis(t,n,sv);if(m.determinant()<0)m=new THREE.Matrix4().makeBasis(t,n,sv.clone().negate());
+   const q=new THREE.Quaternion().setFromRotationMatrix(m),b=new CANNON.Body({mass:0,material:mF});b.userKind='f';
+   b.addShape(new CANNON.Box(new CANNON.Vec3(rm*Math.tan(Math.PI/N2)+.08,th,L/2+.05)));
+   b.position.set(u.x*rm-n.x*th,hm-n.y*th,u.z*rm-n.z*th);b.quaternion.set(q.x,q.y,q.z,q.w);world.add(b)}}
  const mats=AX.map(a=>new THREE.MeshStandardMaterial({map:pipTex(a[3]),roughness:.35}));
  for(let i=0;i<3;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(.9,.9,.9),mats);m.castShadow=true;scene.add(m);
-  const b=new CANNON.Body({mass:1,linearDamping:.1,angularDamping:.15});b.addShape(new CANNON.Box(new CANNON.Vec3(.45,.45,.45)));
-  b.position.set((i-1)*1.2,.45,0);world.add(b);dice.push({m,b})}
+  const b=new CANNON.Body({mass:1,material:mD,linearDamping:.03,angularDamping:.06});b.userKind='d';b.addShape(new CANNON.Box(new CANNON.Vec3(.45,.45,.45)));
+  b.position.set((i-1)*1.1,.6,0);b.addEventListener('collide',e=>{const n=performance.now();if(n-(b.lt||0)<45)return;b.lt=n;hit(Math.abs(e.contact.getImpactVelocityAlongNormal()),e.body.userKind)});world.add(b);dice.push({m,b})}
  fit();addEventListener('resize',fit);try{new ResizeObserver(fit).observe(cv)}catch(e){}requestAnimationFrame(loop)}
 function fit(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;rend.setSize(w,h,false);cam.aspect=w/h;
  const f=cam.fov*Math.PI/180,hf=2*Math.atan(Math.tan(f/2)*cam.aspect),d=Math.max(4/Math.tan(f/2),4.1/Math.tan(hf/2))*1.05;
@@ -114,7 +143,7 @@ function faceUp(b){const q=new THREE.Quaternion(b.quaternion.x,b.quaternion.y,b.
  AX.forEach(a=>{const y=new THREE.Vector3(a[0],a[1],a[2]).applyQuaternion(q).y;if(y>best){best=y;val=a[3]}});return[val,best]}
 let simT=0,calm=0,nudge=0,cb=null,last=performance.now(),acc=0;
 function startSim(seed,done,p,dx,dz){const r=mulberry(seed);rnd=r;p=p||0;if(dx==null){dx=0;dz=-1}
- const sp=3+p*14,ang=8+p*50,up=p*5;
+ const sp=4+p*14,ang=16+p*50,up=p*5;
  dice.forEach((d,i)=>{const b=d.b;
   b.position.set(-dx*1.5+(r()-.5)*1.6,2+i*1.1,-dz*1.5+(r()-.5)*1.6);b.quaternion.setFromEuler(r()*6.28,r()*6.28,r()*6.28);
   b.velocity.set(dx*sp+(r()-.5)*(2+p*3),-r()*2+up*r(),dz*sp+(r()-.5)*(2+p*3));
@@ -123,13 +152,13 @@ function startSim(seed,done,p,dx,dz){const r=mulberry(seed);rnd=r;p=p||0;if(dx==
 function check(){simT+=1/60;let still=true;
  dice.forEach(d=>{if(d.b.velocity.length()>.1||d.b.angularVelocity.length()>.1)still=false});
  calm=still?calm+1:0;
- if((calm>25&&simT>.8)||simT>9){
+ if((calm>25&&simT>1.8)||simT>9){
   const bad=dice.filter(d=>faceUp(d.b)[1]<.97);
   if(bad.length&&nudge<6&&simT<=9){nudge++;calm=0;bad.forEach(d=>{d.b.velocity.set((rnd()-.5)*4,5,(rnd()-.5)*4);d.b.angularVelocity.set((rnd()-.5)*15,(rnd()-.5)*15,(rnd()-.5)*15)});return}
   sim=false;simDone=true;if(cb)cb();if(pending){applyFaces(pending);pending=null;renderUI()}}}
 function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.1);last=t;
  if(sim){acc+=dt;while(acc>=1/60&&sim){world.step(1/60);acc-=1/60;check()}}
- dice.forEach(d=>{d.m.position.copy(d.b.position);d.m.quaternion.copy(d.b.quaternion)});rend.render(scene,cam)}
+ dice.forEach(d=>{d.m.position.copy(d.b.position);d.m.quaternion.copy(d.b.quaternion)});updRoll();rend.render(scene,cam)}
 function readFaces(){return dice.map(d=>faceUp(d.b)[0])}
 function applyFaces(f){dice.forEach((d,i)=>{if(faceUp(d.b)[0]===f[i])return;
  const q=new THREE.Quaternion(d.b.quaternion.x,d.b.quaternion.y,d.b.quaternion.z,d.b.quaternion.w),a=AX.find(x=>x[3]===f[i]);
@@ -242,6 +271,8 @@ cv.addEventListener('pointercancel',()=>{pt=null});
 document.querySelectorAll('#nsel2 button').forEach(b=>b.onclick=()=>{if(S&&(S.phase==='ready'||S.phase==='done'))push({n:+b.dataset.n})});
 function leave(){leaving=true;clearTimeout(timer);try{peer&&peer.destroy()}catch(e){}peer=null;conns=[];S=null;seat=null;sim=false;simDone=true;$('game').classList.add('hidden');$('lobby').classList.remove('hidden')}
 $('join').onclick=join;
+addEventListener('pointerdown',unlock,{passive:true});addEventListener('touchend',unlock,{passive:true});
+$('snd').textContent=mute?'🔇':'🔊';$('snd').onclick=()=>{mute=!mute;try{localStorage.setItem('cc_mute',mute?'1':'0')}catch(e){}$('snd').textContent=mute?'🔇':'🔊';unlock()};
 $('leave').onclick=leave;
 qr($('qb1'),APP_URL,130);
 try{const r=new URLSearchParams(location.search).get('r');if(r)$('code').value=r}catch(e){}
