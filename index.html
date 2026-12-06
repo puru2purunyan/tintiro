@@ -22,9 +22,13 @@ header{display:flex;justify-content:space-between;align-items:center;padding:8px
 canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
 #panel{padding:10px 16px 14px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
 #hist{display:grid;grid-template-columns:3.4em 1fr 1fr;gap:3px;width:100%;max-width:380px;font-size:12px}
-#hist div{background:var(--card);border-radius:6px;padding:4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hist div{text-align:left;background:var(--card);border-radius:6px;padding:4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hist .h{background:transparent;color:var(--mut)}
 #hist .best{outline:1px solid var(--acc);color:var(--acc);font-weight:700}
+@keyframes sh{to{background-position:200% 0}}
+#hist .pz{background:linear-gradient(90deg,#8a5a00,#ffe38a,#c88a1a,#ffe38a,#8a5a00);background-size:200% 100%;animation:sh 2.5s linear infinite;color:#2a1700;font-weight:800;box-shadow:0 0 10px #ffd86b}
+#hist .zr{background:linear-gradient(90deg,#4b1d7a,#c070ff);color:#fff;font-weight:700;box-shadow:0 0 7px #b05cff99}
+#hist .sg{background:linear-gradient(90deg,#0d4a5a,#35bdd0);color:#fff;font-weight:700}
 .seg{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
 .seg button{font-size:14px;padding:6px 14px;background:var(--card);color:var(--fg);border:1px solid #4a3d31;font-weight:600}
 .seg button.on{background:var(--acc);color:#1a1209;border-color:var(--acc)}
@@ -216,6 +220,7 @@ function onState(){
  if(S.th&&S.th.faces&&S.th.by!==seat&&S.th.id===curThrow){if(simDone)applyFaces(S.th.faces);else pending=S.th.faces}
  renderUI()}
 function segSet(el,n){el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n))}
+const fw=t=>t.replace(/[0-9]/g,c=>String.fromCharCode(c.charCodeAt(0)+65248));
 function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?S.p[op].name:'相手';
  $('n1').textContent=S.p[me].name+(S.parent===me?'（親）':'（子）');$('n2').textContent=on+(S.parent===op?'（親）':'（子）');
  $('w1').textContent=S.w[me];$('w2').textContent=S.w[op];$('dr').textContent='引分 '+S.dr;
@@ -224,7 +229,9 @@ function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?
  const cell=(t,c)=>{const d=document.createElement('div');d.textContent=t;if(c)d.className=c;H.appendChild(d)};
  cell('','h');cell('あなた','h');cell(on,'h');
  for(let i=0;i<S.n;i++){cell((i+1)+'回目','h');
-  [[me,bm],[op,bo]].forEach(([r,k])=>{const x=S.hist[r][i];cell(x?x.f.join('・')+' '+x.t:'—',x&&i===k?'best':'')})}
+  [[me,bm],[op,bo]].forEach(([r,k])=>{const x=S.hist[r][i],c=x?(x.s===14?'pz':x.s>=9?'zr':x.s===7?'sg':''):'',m=x?(x.s===14?'👑 ':x.s>=9?'✨ ':x.s===7?'🎯 ':''):'';cell(x?m+fw(x.f.join('・')+' ➡︎ '+x.t):'—',(c+(x&&i===k?' best':'')).trim())})}
+if(S.phase!=='wait'){const cs=[...H.children].filter(c=>!c.className.includes('h'));let fs=12;cs.forEach(c=>c.style.fontSize='12px');
+  cs.forEach(c=>{let f=12;while(c.scrollWidth>c.clientWidth+1&&f>7){f-=.5;c.style.fontSize=f+'px'}fs=Math.min(fs,f)});cs.forEach(c=>c.style.fontSize=fs+'px')}
  const busy=S.rolling||!simDone,act=$('act'),msg=$('msg'),big=$('big'),ns=$('nsel2');big.textContent='';
  $('qrw').classList.toggle('hidden',S.phase!=='wait');
  ns.classList.toggle('hidden',!(S.phase==='ready'||S.phase==='done'));segSet(ns,S.n);
