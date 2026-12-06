@@ -199,7 +199,7 @@ function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?
  const busy=S.rolling||!simDone,act=$('act'),msg=$('msg'),big=$('big'),ns=$('nsel2');big.textContent='';
  $('qrw').classList.toggle('hidden',S.phase!=='wait');
  ns.classList.toggle('hidden',!(S.phase==='ready'||S.phase==='done'));segSet(ns,S.n);
- if(S.phase==='wait'){msg.textContent='相手の入室を待っています…合言葉を伝えてください';act.classList.add('hidden');return}
+ if(S.phase==='wait'){msg.textContent='相手の入室待ち（待つ間は自由に練習できます）'+(pracMsg&&simDone?'　'+pracMsg:'');act.classList.remove('hidden');act.textContent='練習で振る';act.disabled=!simDone;act.onclick=()=>doThrow(.2,0,-1);return}
  act.classList.remove('hidden');
  if(S.phase==='ready'){msg.textContent='二人そろいました。振る回数を選んで開始してください';act.textContent='開始する';act.disabled=false;act.onclick=startGame;return}
  if(S.phase==='done'){
@@ -211,7 +211,11 @@ function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?
  else msg.textContent=on+'の番です';
  act.textContent='タップでそっと振る';act.disabled=busy;act.onclick=()=>doThrow(.2,0,-1);
  act.classList.toggle('hidden',S.turn!==me)}
-function doThrow(p,dx,dz){if(!S||S.phase!=='play'||S.turn!==seat||S.rolling||!simDone)return;
+let pracMsg='';
+function doThrow(p,dx,dz){
+ if(S&&S.phase==='wait'){if(!simDone)return;pracMsg='';
+  startSim((Math.random()*4294967296)>>>0,()=>{const f=readFaces(),r=roleOf(f)||{t:'目なし'};pracMsg='練習：'+f.join('・')+' → '+r.t;renderUI()},p,dx,dz);renderUI();return}
+ if(!S||S.phase!=='play'||S.turn!==seat||S.rolling||!simDone)return;
  const seed=(Math.random()*4294967296)>>>0,id=Date.now()+'-'+seat,th={id,seed,by:seat,faces:null,p,dx,dz};
  curThrow=id;localRolling=true;push({th,rolling:true});
  startSim(seed,async()=>{const f=readFaces(),role=roleOf(f)||{s:0,t:'目なし'},r=seat;
