@@ -21,9 +21,13 @@ header{display:flex;justify-content:space-between;align-items:center;padding:8px
 #score b{font-size:22px;color:var(--acc)}
 canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
 #panel{padding:10px 16px 14px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
-#res{display:flex;gap:10px;width:100%;max-width:380px}
-#res div{flex:1;background:var(--card);border-radius:10px;padding:6px;font-size:13px}
-#res span{display:block;font-size:11px;color:var(--mut)}
+#hist{display:grid;grid-template-columns:3.4em 1fr 1fr;gap:3px;width:100%;max-width:380px;font-size:12px}
+#hist div{background:var(--card);border-radius:6px;padding:4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hist .h{background:transparent;color:var(--mut)}
+#hist .best{outline:1px solid var(--acc);color:var(--acc);font-weight:700}
+.seg{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
+.seg button{font-size:14px;padding:6px 14px;background:var(--card);color:var(--fg);border:1px solid #4a3d31;font-weight:600}
+.seg button.on{background:var(--acc);color:#1a1209;border-color:var(--acc)}
 #msg{min-height:22px;font-size:15px}
 #big{font-size:22px;font-weight:800;min-height:0}
 .qrbox{background:#fff;padding:8px;border-radius:8px;display:inline-block;line-height:0}
@@ -44,11 +48,11 @@ details{font-size:12px;color:var(--mut);max-width:380px;text-align:left}
  <div id="score" style="justify-content:center"><span id="n1"></span><b id="w1">0</b><span>-</span><b id="w2">0</b><span id="n2"></span><span id="dr" style="font-size:12px;color:var(--mut)"></span></div>
  <canvas id="cv"></canvas>
  <div id="panel">
-  <div id="res"><div><span id="r1n"></span><i id="r1"></i></div><div><span id="r2n"></span><i id="r2"></i></div></div>
+  <div id="hist"></div>
   <div id="qrw" class="hidden"><div class="qrbox" id="qb2"></div><div class="note">相手にこのQRを読み取ってもらうと、合言葉入力済みで開きます</div></div>
-  <div id="big"></div><div id="msg"></div>
+  <div id="big"></div><div class="seg hidden" id="nsel2"><span>振る回数</span><button data-n="3">3回</button><button data-n="5">5回</button></div><div id="msg"></div>
   <button id="act"></button>
-  <details><summary>ルール</summary>親と子が順番に3つのサイコロを最大3回まで振り、出た役の強さで勝負します（親は毎回交代）。強さ：ピンゾロ ＞ ゾロ目（6→2）＞ シゴロ(4-5-6) ＞ 目（6→1）＞ 目なし ＞ ヒフミ(1-2-3)。同じ強さは引き分け。</details>
+  <details><summary>ルール</summary>親と子が交代で、1人ずつ3回（または5回）サイコロを振ります。全員が振り終えたとき、いちばん強い出目を出していた方の勝ちです。強さ：ピンゾロ ＞ ゾロ目（6→2）＞ シゴロ(4-5-6) ＞ 目（6→1）＞ 目なし ＞ ヒフミ(1-2-3)。同じ強さは引き分け。親は1戦ごとに交代します。画面をはじくと、強くはじくほど勢いよく転がります。</details>
  </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -107,10 +111,12 @@ function fit(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;rend.se
 function faceUp(b){const q=new THREE.Quaternion(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w);let best=-2,val=1;
  AX.forEach(a=>{const y=new THREE.Vector3(a[0],a[1],a[2]).applyQuaternion(q).y;if(y>best){best=y;val=a[3]}});return[val,best]}
 let simT=0,calm=0,nudge=0,cb=null,last=performance.now(),acc=0;
-function startSim(seed,done){const r=mulberry(seed);rnd=r;
- dice.forEach((d,i)=>{const a=r()*6.28,rad=.3+r()*1.2,b=d.b;
-  b.position.set(Math.cos(a)*rad,2.2+i*1.1,Math.sin(a)*rad);b.quaternion.setFromEuler(r()*6.28,r()*6.28,r()*6.28);
-  b.velocity.set((r()-.5)*9,-r()*3,(r()-.5)*9);b.angularVelocity.set((r()-.5)*50,(r()-.5)*50,(r()-.5)*50)});
+function startSim(seed,done,p,dx,dz){const r=mulberry(seed);rnd=r;p=p||0;if(dx==null){dx=0;dz=-1}
+ const sp=3+p*14,ang=8+p*50,up=p*5;
+ dice.forEach((d,i)=>{const b=d.b;
+  b.position.set(-dx*1.5+(r()-.5)*1.6,2+i*1.1,-dz*1.5+(r()-.5)*1.6);b.quaternion.setFromEuler(r()*6.28,r()*6.28,r()*6.28);
+  b.velocity.set(dx*sp+(r()-.5)*(2+p*3),-r()*2+up*r(),dz*sp+(r()-.5)*(2+p*3));
+  b.angularVelocity.set((r()-.5)*ang,(r()-.5)*ang,(r()-.5)*ang)});
  simT=0;calm=0;nudge=0;cb=done;sim=true;simDone=false;acc=0;last=performance.now()}
 function check(){simT+=1/60;let still=true;
  dice.forEach(d=>{if(d.b.velocity.length()>.1||d.b.angularVelocity.length()>.1)still=false});
@@ -130,9 +136,9 @@ function applyFaces(f){dice.forEach((d,i)=>{if(faceUp(d.b)[0]===f[i])return;
 
 /* ---------- ゲーム同期（PeerJS：WebRTCで端末同士を直結。状態は2人の端末が持つ） ---------- */
 const APP_URL='https://puru2purunyan.github.io/tintiro/';
-const fresh=p=>({v:1,p,w:{A:0,B:0},dr:0,round:1,parent:'A',turn:'A',tries:0,phase:'wait',th:null,rolling:false,res:{A:null,B:null},out:null,last:null});
+const fresh=(p,n)=>({v:1,p,n:n||3,w:{A:0,B:0},dr:0,round:1,parent:'A',turn:'A',idx:0,hist:{A:[],B:[]},phase:'wait',th:null,rolling:false,out:null});
 const hash=s=>{let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^h1>>>16,2246822507)^Math.imul(h2^h2>>>13,3266489909);h2=Math.imul(h2^h2>>>16,2246822507)^Math.imul(h1^h1>>>13,3266489909);return(h2>>>0).toString(36)+(h1>>>0).toString(36)};
-let peer=null,conns=[],isGuest=false,hostId='',retry=0,leaving=true,timer=null,myName='';
+let myN=3,peer=null,conns=[],isGuest=false,hostId='',retry=0,leaving=true,timer=null,myName='';
 function err(m){$('err').textContent=m}
 function send(){const m={t:'state',S};conns.forEach(c=>c.open&&c.send(m))}
 function push(u){S=Object.assign({},S,u,{v:S.v+1});send();renderUI()}
@@ -149,7 +155,7 @@ function reopen(){if(leaving)return;
 function start(){if(leaving)return;
  try{peer&&peer.destroy()}catch(e){}
  conns=[];isGuest=false;const p=new Peer(hostId);peer=p;
- p.on('open',()=>{if(peer!==p)return;setTimeout(()=>{if(!S&&peer===p&&!leaving){S=fresh({A:{id:uid,name:myName}});setSeat();send();onState()}},1500)});
+ p.on('open',()=>{if(peer!==p)return;setTimeout(()=>{if(!S&&peer===p&&!leaving){S=fresh({A:{id:uid,name:myName}},myN);setSeat();send();onState()}},1500)});
  p.on('connection',attach);
  p.on('disconnected',()=>{if(!p.destroyed)p.reconnect()});
  p.on('error',e=>{if(peer!==p)return;if(e.type==='unavailable-id'){p.destroy();asGuest()}else if(e.type!=='peer-unavailable')reopen()})}
@@ -169,7 +175,7 @@ function join(){
  start()}
 function recv(d){
  if(d.t==='hello'){if(!S||!seat||d.uid===uid)return;const p=S.p;
-  if(!p.B&&p.A.id!==d.uid){if(seat==='A')push({p:{...p,B:{id:d.uid,name:d.name}},phase:'play',turn:S.parent,tries:0,rolling:false})}
+  if(!p.B&&p.A.id!==d.uid){if(seat==='A')push({p:{...p,B:{id:d.uid,name:d.name}},phase:'ready',idx:0,hist:{A:[],B:[]},rolling:false})}
   else send()}
  else if(d.t==='state'&&d.S){if(S&&d.S.v<=S.v)return;S=d.S;setSeat();
   if(!seat){if(S.p.B){leave();err('この部屋は満員です')}return}
@@ -177,40 +183,57 @@ function recv(d){
 function onState(){
  if(first){first=false;curThrow=S.th?S.th.id:null;
   if(S.rolling&&S.turn===seat&&!localRolling)push({rolling:false,th:null})}
- else if(S.th&&S.th.id!==curThrow){curThrow=S.th.id;if(S.th.by!==seat){pending=null;startSim(S.th.seed,null)}}
+ else if(S.th&&S.th.id!==curThrow){curThrow=S.th.id;if(S.th.by!==seat){pending=null;startSim(S.th.seed,null,S.th.p,S.th.dx,S.th.dz)}}
  if(S.th&&S.th.faces&&S.th.by!==seat&&S.th.id===curThrow){if(simDone)applyFaces(S.th.faces);else pending=S.th.faces}
  renderUI()}
+function segSet(el,n){el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n))}
 function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?S.p[op].name:'相手';
  $('n1').textContent=S.p[me].name+(S.parent===me?'（親）':'（子）');$('n2').textContent=on+(S.parent===op?'（親）':'（子）');
  $('w1').textContent=S.w[me];$('w2').textContent=S.w[op];$('dr').textContent='引分 '+S.dr;
- $('r1n').textContent='あなた';$('r2n').textContent=on;
- $('r1').textContent=S.res[me]?S.res[me].t:'—';$('r2').textContent=S.res[op]?S.res[op].t:'—';
- const act=$('act'),msg=$('msg'),big=$('big');act.classList.remove('hidden');big.textContent='';
- const busy=S.rolling||!simDone;$('qrw').classList.toggle('hidden',S.phase!=='wait');
+ const H=$('hist');H.innerHTML='';
+ const bi=r=>{let k=-1,m=-9;S.hist[r].forEach((x,i)=>{if(x.s>m){m=x.s;k=i}});return k},bm=bi(me),bo=bi(op);
+ const cell=(t,c)=>{const d=document.createElement('div');d.textContent=t;if(c)d.className=c;H.appendChild(d)};
+ cell('','h');cell('あなた','h');cell(on,'h');
+ for(let i=0;i<S.n;i++){cell((i+1)+'回目','h');
+  [[me,bm],[op,bo]].forEach(([r,k])=>{const x=S.hist[r][i];cell(x?x.f.join('・')+' '+x.t:'—',x&&i===k?'best':'')})}
+ const busy=S.rolling||!simDone,act=$('act'),msg=$('msg'),big=$('big'),ns=$('nsel2');big.textContent='';
+ $('qrw').classList.toggle('hidden',S.phase!=='wait');
+ ns.classList.toggle('hidden',!(S.phase==='ready'||S.phase==='done'));segSet(ns,S.n);
  if(S.phase==='wait'){msg.textContent='相手の入室を待っています…合言葉を伝えてください';act.classList.add('hidden');return}
+ act.classList.remove('hidden');
+ if(S.phase==='ready'){msg.textContent='二人そろいました。振る回数を選んで開始してください';act.textContent='開始する';act.disabled=false;act.onclick=startGame;return}
  if(S.phase==='done'){
+  const bt=r=>S.hist[r][bi(r)].t;
   big.textContent=S.out==='draw'?'引き分け':S.out===me?'あなたの勝ち！':'相手の勝ち…';big.style.color=S.out==='draw'?'var(--fg)':S.out===me?'var(--ok)':'var(--bad)';
-  msg.textContent='';act.textContent='再戦する';act.disabled=busy;act.onclick=rematch;return}
- let m='';if(S.last&&!busy){const who=S.last.by===me?'あなた':on;m=who+'：'+S.last.faces.join('・')+' → '+S.last.t+(S.last.again?'（振り直し）':'')}
- if(busy)m=(S.turn===me?'あなた':on)+'が振っています…';
- else if(S.turn!==me)m+=(m?'　':'')+on+'の番です';
- msg.textContent=m;
- act.textContent='サイコロを振る（'+(S.tries+1)+'/3回目）';act.disabled=S.turn!==me||busy;act.onclick=roll;
- if(S.turn!==me)act.classList.add('hidden')}
-function roll(){if(!S||S.turn!==seat||S.rolling||!simDone)return;
- const seed=(Math.random()*4294967296)>>>0,id=Date.now()+'-'+seat,th={id,seed,by:seat,faces:null};
+  msg.textContent='最高の出目　あなた：'+bt(me)+'　'+on+'：'+bt(op);act.textContent='再戦する';act.disabled=busy;act.onclick=rematch;return}
+ if(busy)msg.textContent=(S.turn===me?'あなた':on)+'が振っています…';
+ else if(S.turn===me)msg.textContent='あなたの番（'+(S.hist[me].length+1)+'/'+S.n+'回目）　サイコロを指ではじいて投げよう';
+ else msg.textContent=on+'の番です';
+ act.textContent='タップでそっと振る';act.disabled=busy;act.onclick=()=>doThrow(.2,0,-1);
+ act.classList.toggle('hidden',S.turn!==me)}
+function doThrow(p,dx,dz){if(!S||S.phase!=='play'||S.turn!==seat||S.rolling||!simDone)return;
+ const seed=(Math.random()*4294967296)>>>0,id=Date.now()+'-'+seat,th={id,seed,by:seat,faces:null,p,dx,dz};
  curThrow=id;localRolling=true;push({th,rolling:true});
- startSim(seed,async()=>{const f=readFaces(),role=roleOf(f),r=seat,tries=S.tries+1,u={th:{...th,faces:f},rolling:false};
-  const fin=role||(tries>=3?{s:0,t:'目なし'}:null);
-  u.last={by:r,faces:f,t:role?role.t:(fin?fin.t:'役なし'),again:!fin};
-  if(!fin)u.tries=tries;
-  else{const res={...S.res,[r]:fin};u.res=res;u.tries=0;
-   if(r===S.parent)u.turn=other(r);
-   else{const a=res[S.parent].s,b=fin.s,win=a===b?'draw':(a>b?S.parent:r);u.phase='done';u.out=win;
-    if(win==='draw')u.dr=S.dr+1;else u.w={...S.w,[win]:S.w[win]+1}}}
-  localRolling=false;await new Promise(r=>setTimeout(r,500));push(u)})}
+ startSim(seed,async()=>{const f=readFaces(),role=roleOf(f)||{s:0,t:'目なし'},r=seat;
+  const hist={A:[...S.hist.A],B:[...S.hist.B]};hist[r].push({f,t:role.t,s:role.s});
+  const u={th:{...th,faces:f},rolling:false,hist,idx:S.idx+1};
+  if(u.idx>=2*S.n){const m=x=>Math.max(...hist[x].map(e=>e.s)),a=m('A'),b=m('B'),win=a===b?'draw':(a>b?'A':'B');
+   u.phase='done';u.out=win;if(win==='draw')u.dr=S.dr+1;else u.w={...S.w,[win]:S.w[win]+1}}
+  else u.turn=other(r);
+  localRolling=false;await new Promise(x=>setTimeout(x,700));push(u)},p,dx,dz)}
+function startGame(){if(!S||S.phase!=='ready')return;push({phase:'play',turn:S.parent,idx:0,hist:{A:[],B:[]},th:null,rolling:false,out:null})}
 function rematch(){if(!S||S.phase!=='done')return;const p=other(S.parent);
- push({phase:'play',round:S.round+1,parent:p,turn:p,tries:0,th:null,rolling:false,res:{A:null,B:null},out:null,last:null})}
+ push({phase:'play',round:S.round+1,parent:p,turn:p,idx:0,hist:{A:[],B:[]},th:null,rolling:false,out:null})}
+/* 指ではじく */
+let pt=null;
+cv.addEventListener('pointerdown',e=>{pt=[[performance.now(),e.clientX,e.clientY]];try{cv.setPointerCapture(e.pointerId)}catch(x){}});
+cv.addEventListener('pointermove',e=>{if(pt){pt.push([performance.now(),e.clientX,e.clientY]);if(pt.length>16)pt.shift()}});
+cv.addEventListener('pointerup',e=>{if(!pt)return;const t=performance.now();pt.push([t,e.clientX,e.clientY]);
+ const w=pt.filter(q=>t-q[0]<110),a=w[0],b=w[w.length-1];pt=null;if(!a||a===b)return;
+ const dx=b[1]-a[1],dy=b[2]-a[2],d=Math.hypot(dx,dy),dt=Math.max(b[0]-a[0],8),v=d/dt;
+ if(d<25||v<.35)return;doThrow(Math.min(1,(v-.35)/2.2),dx/d,dy/d)});
+cv.addEventListener('pointercancel',()=>{pt=null});
+document.querySelectorAll('#nsel2 button').forEach(b=>b.onclick=()=>{if(S&&(S.phase==='ready'||S.phase==='done'))push({n:+b.dataset.n})});
 function leave(){leaving=true;clearTimeout(timer);try{peer&&peer.destroy()}catch(e){}peer=null;conns=[];S=null;seat=null;sim=false;simDone=true;$('game').classList.add('hidden');$('lobby').classList.remove('hidden')}
 $('join').onclick=join;
 $('leave').onclick=leave;
