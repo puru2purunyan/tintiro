@@ -28,7 +28,7 @@ canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
 .seg{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
 .seg button{font-size:14px;padding:6px 14px;background:var(--card);color:var(--fg);border:1px solid #4a3d31;font-weight:600}
 .seg button.on{background:var(--acc);color:#1a1209;border-color:var(--acc)}
-#msg{min-height:22px;font-size:15px}
+#msg{white-space:pre-line;min-height:22px;font-size:15px}
 #big{font-size:22px;font-weight:800;min-height:0}
 .qrbox{background:#fff;padding:8px;border-radius:8px;display:inline-block;line-height:0}
 #qrw{position:absolute;top:84px;right:10px;z-index:2;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:3px;width:88px}
@@ -228,7 +228,7 @@ function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?
  const busy=S.rolling||!simDone,act=$('act'),msg=$('msg'),big=$('big'),ns=$('nsel2');big.textContent='';
  $('qrw').classList.toggle('hidden',S.phase!=='wait');
  ns.classList.toggle('hidden',!(S.phase==='ready'||S.phase==='done'));segSet(ns,S.n);
- if(S.phase==='wait'){msg.textContent='相手の入室待ち（待つ間は自由に練習できます）'+(pracMsg&&simDone?'　'+pracMsg:'');act.classList.remove('hidden');act.textContent='練習で振る';act.disabled=!simDone;act.onclick=()=>doThrow(.2,0,-1);return}
+ if(S.phase==='wait'){msg.textContent='相手の入室待ち（待つ間は自由に練習できます）'+(pracMsg&&simDone?'\n'+pracMsg:'');act.classList.remove('hidden');act.textContent='練習で振る';act.disabled=!simDone;act.onclick=()=>doThrow(.2,0,-1);return}
  act.classList.remove('hidden');
  if(S.phase==='ready'){msg.textContent='二人そろいました。振る回数を選んで開始してください';act.textContent='開始する';act.disabled=false;act.onclick=startGame;return}
  if(S.phase==='done'){
