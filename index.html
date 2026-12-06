@@ -7,7 +7,7 @@
 html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
 .hidden{display:none!important}
-.screen{height:100%;display:flex;flex-direction:column}
+.screen{position:relative;height:100%;display:flex;flex-direction:column}
 #lobby{overflow:auto;justify-content:safe center;align-items:center;gap:12px;padding:20px;text-align:center}
 #lobby h1{margin:0;font-size:34px;letter-spacing:.1em;color:var(--acc)}
 input{width:100%;max-width:300px;box-sizing:border-box;padding:12px;font-size:16px;border-radius:10px;border:1px solid #4a3d31;background:var(--card);color:var(--fg)}
@@ -31,7 +31,9 @@ canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
 #msg{min-height:22px;font-size:15px}
 #big{font-size:22px;font-weight:800;min-height:0}
 .qrbox{background:#fff;padding:8px;border-radius:8px;display:inline-block;line-height:0}
-#qrw{display:flex;flex-direction:column;align-items:center;gap:6px}
+#qrw{position:absolute;top:84px;right:10px;z-index:2;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:3px;width:88px}
+#qrw .note{font-size:10px;line-height:1.3;text-align:center}
+#qrw .qrbox{padding:4px}
 details{font-size:12px;color:var(--mut);max-width:380px;text-align:left}
 </style></head><body>
 <div id="lobby" class="screen">
@@ -49,7 +51,7 @@ details{font-size:12px;color:var(--mut);max-width:380px;text-align:left}
  <canvas id="cv"></canvas>
  <div id="panel">
   <div id="hist"></div>
-  <div id="qrw" class="hidden"><div class="qrbox" id="qb2"></div><div class="note">相手にこのQRを読み取ってもらうと、合言葉入力済みで開きます</div></div>
+  <div id="qrw" class="hidden"><div class="qrbox" id="qb2"></div><div class="note">相手が読み取ると合言葉入力済みで開きます</div></div>
   <div id="big"></div><div class="seg hidden" id="nsel2"><span>振る回数</span><button data-n="3">3回</button><button data-n="5">5回</button></div><div id="msg"></div>
   <button id="act"></button>
   <details><summary>ルール</summary>親と子が交代で、1人ずつ3回（または5回）サイコロを振ります。全員が振り終えたとき、いちばん強い出目を出していた方の勝ちです。強さ：ピンゾロ ＞ ゾロ目（6→2）＞ シゴロ(4-5-6) ＞ 目（6→1）＞ 目なし ＞ ヒフミ(1-2-3)。同じ強さは引き分け。親は1戦ごとに交代します。画面をはじくと、強くはじくほど勢いよく転がります。</details>
@@ -104,7 +106,7 @@ function init3d(){
  for(let i=0;i<3;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(.9,.9,.9),mats);m.castShadow=true;scene.add(m);
   const b=new CANNON.Body({mass:1,linearDamping:.1,angularDamping:.15});b.addShape(new CANNON.Box(new CANNON.Vec3(.45,.45,.45)));
   b.position.set((i-1)*1.2,.45,0);world.add(b);dice.push({m,b})}
- fit();addEventListener('resize',fit);requestAnimationFrame(loop)}
+ fit();addEventListener('resize',fit);try{new ResizeObserver(fit).observe(cv)}catch(e){}requestAnimationFrame(loop)}
 function fit(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;rend.setSize(w,h,false);cam.aspect=w/h;
  const f=cam.fov*Math.PI/180,hf=2*Math.atan(Math.tan(f/2)*cam.aspect),d=Math.max(4/Math.tan(f/2),4.1/Math.tan(hf/2))*1.05;
  cam.position.set(0,d*.92,d*.4);cam.lookAt(0,0,0);cam.updateProjectionMatrix()}
@@ -170,7 +172,7 @@ function join(){
  err('');myName=name;S=null;seat=null;first=true;curThrow=null;leaving=false;retry=0;hostId='tintiro-'+hash(code);
  $('room').textContent='合言葉：'+code;$('lobby').classList.add('hidden');$('game').classList.remove('hidden');
  $('msg').textContent='接続中…';$('act').classList.add('hidden');$('qrw').classList.add('hidden');
- qr($('qb2'),APP_URL+'?r='+encodeURIComponent(code),120);
+ qr($('qb2'),APP_URL+'?r='+encodeURIComponent(code),80);
  if(!rend)init3d();else fit();
  start()}
 function recv(d){
@@ -190,7 +192,7 @@ function segSet(el,n){el.querySelectorAll('button').forEach(b=>b.classList.toggl
 function renderUI(){if(!S||!seat)return;const me=seat,op=other(seat),on=S.p[op]?S.p[op].name:'相手';
  $('n1').textContent=S.p[me].name+(S.parent===me?'（親）':'（子）');$('n2').textContent=on+(S.parent===op?'（親）':'（子）');
  $('w1').textContent=S.w[me];$('w2').textContent=S.w[op];$('dr').textContent='引分 '+S.dr;
- const H=$('hist');H.innerHTML='';
+ const H=$('hist');H.innerHTML='';H.style.display=S.phase==='wait'?'none':'';
  const bi=r=>{let k=-1,m=-9;S.hist[r].forEach((x,i)=>{if(x.s>m){m=x.s;k=i}});return k},bm=bi(me),bo=bi(op);
  const cell=(t,c)=>{const d=document.createElement('div');d.textContent=t;if(c)d.className=c;H.appendChild(d)};
  cell('','h');cell('あなた','h');cell(on,'h');
