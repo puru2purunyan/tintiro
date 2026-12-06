@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>チンチロ対戦</title>
+<style>
+:root{--bg:#14110f;--fg:#f3e9d8;--mut:#a89a85;--acc:#d4a24c;--card:#241d18;--bad:#e5645a;--ok:#6fcf8e;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+.hidden{display:none!important}
+.screen{height:100%;display:flex;flex-direction:column}
+#lobby{justify-content:center;align-items:center;gap:12px;padding:20px;text-align:center}
+#lobby h1{margin:0;font-size:34px;letter-spacing:.1em;color:var(--acc)}
+input{width:100%;max-width:300px;box-sizing:border-box;padding:12px;font-size:16px;border-radius:10px;border:1px solid #4a3d31;background:var(--card);color:var(--fg)}
+button{font-size:17px;font-weight:700;padding:14px 24px;border:0;border-radius:12px;background:var(--acc);color:#1a1209}
+button:disabled{opacity:.4}
+button.sub{background:transparent;color:var(--mut);font-size:13px;padding:6px 10px;font-weight:400}
+.err{color:var(--bad);min-height:20px;font-size:14px}
+.note{color:var(--mut);font-size:12px;max-width:300px;line-height:1.6}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;font-size:13px;color:var(--mut)}
+#score{display:flex;gap:14px;align-items:center;color:var(--fg);font-size:15px}
+#score b{font-size:22px;color:var(--acc)}
+canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
+#panel{padding:10px 16px 14px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
+#res{display:flex;gap:10px;width:100%;max-width:380px}
+#res div{flex:1;background:var(--card);border-radius:10px;padding:6px;font-size:13px}
+#res span{display:block;font-size:11px;color:var(--mut)}
+#msg{min-height:22px;font-size:15px}
+#big{font-size:22px;font-weight:800;min-height:0}
+details{font-size:12px;color:var(--mut);max-width:380px;text-align:left}
+</style></head><body>
+<div id="lobby" class="screen">
+ <h1>🎲 チンチロ</h1>
+ <div class="note">同じ合言葉を入力した2人で対戦します</div>
+ <input id="code" placeholder="合言葉" maxlength="24" autocomplete="off">
+ <input id="name" placeholder="ニックネーム（任意）" maxlength="10" autocomplete="off">
+ <button id="join">入室する</button>
+ <div class="err" id="err"></div>
+</div>
+<div id="game" class="screen hidden">
+ <header><span id="room"></span><button class="sub" id="leave">退室</button></header>
+ <div id="score" style="justify-content:center"><span id="n1"></span><b id="w1">0</b><span>-</span><b id="w2">0</b><span id="n2"></span><span id="dr" style="font-size:12px;color:var(--mut)"></span></div>
+ <canvas id="cv"></canvas>
+ <div id="panel">
+  <div id="res"><div><span id="r1n"></span><i id="r1"></i></div><div><span id="r2n"></span><i id="r2"></i></div></div>
+  <div id="big"></div><div id="msg"></div>
+  <button id="act"></button>
+  <details><summary>ルール</summary>親と子が順番に3つのサイコロを最大3回まで振り、出た役の強さで勝負します（親は毎回交代）。強さ：ピンゾロ ＞ ゾロ目（6→2）＞ シゴロ(4-5-6) ＞ 目（6→1）＞ 目なし ＞ ヒフミ(1-2-3)。同じ強さは引き分け。</details>
+ </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let db=null,ref=null,S=null,seat=null,uid,unsub=null,curThrow=null,first=true,localRolling=false,simDone=true,pending=null,sim=false;
+try{uid=localStorage.getItem('cc_uid');if(!uid){uid=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('cc_uid',uid)}}catch(e){uid=Math.random().toString(36).slice(2)}
+const other=s=>s==='A'?'B':'A';
+const AX=[[1,0,0,3],[-1,0,0,4],[0,1,0,1],[0,-1,0,6],[0,0,1,2],[0,0,-1,5]];
+
+/* ---------- 役判定 ---------- */
+function roleOf(f){const s=[...f].sort((a,b)=>a-b);
+ if(s[0]===s[2])return s[0]===1?{s:14,t:'ピンゾロ'}:{s:7+s[0],t:s[0]+'のゾロ目'};
+ if(s.join()==='4,5,6')return{s:7,t:'シゴロ'};
+ if(s.join()==='1,2,3')return{s:-1,t:'ヒフミ'};
+ if(s[0]===s[1])return{s:s[2],t:'目 '+s[2]};
+ if(s[1]===s[2])return{s:s[0],t:'目 '+s[0]};
+ return null}
+
+/* ---------- 3D & 物理 ---------- */
+const R0=3,cv=$('cv');
+let rend,cam,scene,world,dice=[],rnd=Math.random;
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function pipTex(v){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+ g.fillStyle='#f4efe6';g.fillRect(0,0,128,128);g.strokeStyle='#d8d0c0';g.lineWidth=6;g.strokeRect(3,3,122,122);
+ const P={1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+ g.fillStyle=v===1?'#c4262e':'#1a1a1a';P[v].forEach(([x,y])=>{g.beginPath();g.arc(64+x*30,64+y*30,v===1?20:11,0,7);g.fill()});
+ return new THREE.CanvasTexture(c)}
+function init3d(){
+ rend=new THREE.WebGLRenderer({canvas:cv,antialias:true});rend.shadowMap.enabled=true;rend.setPixelRatio(Math.min(devicePixelRatio,2));
+ scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(40,1,.1,100);
+ scene.add(new THREE.AmbientLight(0xffffff,.65));
+ const L=new THREE.DirectionalLight(0xfff0d8,.9);L.position.set(3,9,4);L.castShadow=true;L.shadow.mapSize.set(1024,1024);
+ Object.assign(L.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:25});scene.add(L);
+ const fl=new THREE.Mesh(new THREE.CircleGeometry(R0,48),new THREE.MeshStandardMaterial({color:0x1d4a3a,roughness:.9}));fl.rotation.x=-Math.PI/2;fl.receiveShadow=true;scene.add(fl);
+ const wl=new THREE.Mesh(new THREE.CylinderGeometry(R0+.1,R0+.1,1.6,48,1,true),new THREE.MeshStandardMaterial({color:0x7d1d1d,side:THREE.DoubleSide,roughness:.5}));wl.position.y=.8;scene.add(wl);
+ const rim=new THREE.Mesh(new THREE.TorusGeometry(R0+.1,.1,12,48),new THREE.MeshStandardMaterial({color:0xb8862f,metalness:.5,roughness:.4}));rim.rotation.x=Math.PI/2;rim.position.y=1.6;scene.add(rim);
+ world=new CANNON.World();world.gravity.set(0,-38,0);world.solver.iterations=14;
+ world.defaultContactMaterial.friction=.35;world.defaultContactMaterial.restitution=.4;
+ const fb=new CANNON.Body({mass:0});fb.addShape(new CANNON.Plane());fb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),-Math.PI/2);world.add(fb);
+ const cb=new CANNON.Body({mass:0});cb.addShape(new CANNON.Plane());cb.position.y=6.5;cb.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),Math.PI/2);world.add(cb);
+ const N=18,T=.3;for(let i=0;i<N;i++){const a=i/N*Math.PI*2,b=new CANNON.Body({mass:0});
+  b.addShape(new CANNON.Box(new CANNON.Vec3((R0+T)*Math.tan(Math.PI/N)+.12,3.25,T)));
+  b.position.set(Math.cos(a)*(R0+T),3.25,Math.sin(a)*(R0+T));b.quaternion.setFromAxisAngle(new CANNON.Vec3(0,1,0),-a-Math.PI/2);world.add(b)}
+ const mats=AX.map(a=>new THREE.MeshStandardMaterial({map:pipTex(a[3]),roughness:.35}));
+ for(let i=0;i<3;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(.9,.9,.9),mats);m.castShadow=true;scene.add(m);
+  const b=new CANNON.Body({mass:1,linearDamping:.1,angularDamping:.15});b.addShape(new CANNON.Box(new CANNON.Vec3(.45,.45,.45)));
+  b.position.set((i-1)*1.2,.45,0);world.add(b);dice.push({m,b})}
+ fit();addEventListener('resize',fit);requestAnimationFrame(loop)}
+function fit(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;rend.setSize(w,h,false);cam.aspect=w/h;
+ const f=cam.fov*Math.PI/180,hf=2*Math.atan(Math.tan(f/2)*cam.aspect),d=Math.max(4/Math.tan(f/2),4.1/Math.tan(hf/2))*1.05;
+ cam.position.set(0,d*.92,d*.4);cam.lookAt(0,0,0);cam.updateProjectionMatrix()}
+function faceUp(b){const q=new THREE.Quaternion(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w);let best=-2,val=1;
+ AX.forEach(a=>{const y=new THREE.Vector3(a[0],a[1],a[2]).applyQuaternion(q).y;if(y>best){best=y;val=a[3]}});return[val,best]}
+let simT=0,calm=0,nudge=0,cb=null,last=performance.now(),acc=0;
+function startSim(seed,done){const r=mulberry(seed);rnd=r;
+ dice.forEach((d,i)=>{const a=r()*6.28,rad=.3+r()*1.2,b=d.b;
+  b.position.set(Math.cos(a)*rad,2.2+i*1.1,Math.sin(a)*rad);b.quaternion.setFromEuler(r()*6.28,r()*6.28,r()*6.28);
+  b.velocity.set((r()-.5)*9,-r()*3,(r()-.5)*9);b.angularVelocity.set((r()-.5)*50,(r()-.5)*50,(r()-.5)*50)});
+ simT=0;calm=0;nudge=0;cb=done;sim=true;simDone=false;acc=0;last=performance.now()}
+function check(){simT+=1/60;let still=true;
+ dice.forEach(d=>{if(d.b.velocity.length()>.1||d.b.angularVelocity.length()>.1)still=false});
+ calm=still?calm+1:0;
+ if((calm>25&&simT>.8)||simT>9){
+  const bad=dice.filter(d=>faceUp(d.b)[1]<.97);
+  if(bad.length&&nudge<6&&simT<=9){nudge++;calm=0;bad.forEach(d=>{d.b.velocity.set((rnd()-.5)*4,5,(rnd()-.5)*4);d.b.angularVelocity.set((rnd()-.5)*15,(rnd()-.5)*15,(rnd()-.5)*15)});return}
+  sim=false;simDone=true;if(cb)cb();if(pending){applyFaces(pending);pending=null;renderUI()}}}
+function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.1);last=t;
+ if(sim){acc+=dt;while(acc>=1/60&&sim){world.step(1/60);acc-=1/60;check()}}
+ dice.forEach(d=>{d.m.position.copy(d.b.position);d.m.quaternion.copy(d.b.quaternion)});rend.render(scene,cam)}
+function readFaces(){return dice.map(d=>faceUp(d.b)[0])}
+function applyFaces(f){dice.forEach((d,i)=>{if(faceUp(d.b)[0]===f[i])return;
+ const q=new THREE.Quaternion(d.b.quaternion.x,d.b.quaternion.y,d.b.quaternion.z,d.b.quaternion.w),a=AX.find(x=>x[3]===f[i]);
+ const dir=new THREE.Vector3(a[0],a[1],a[2]).applyQuaternion(q),q2=new THREE.Quaternion().setFromUnitVectors(dir,new THREE.Vector3(0,1,0)).multiply(q);
+ d.b.quaternion.set(q2.x,q2.y,q2.z,q2.w)})}
+
+/* ---------- ゲーム同期 ---------- */
+const fresh=p=>({p,w:{A:0,B:0},dr:0,round:1,parent:'A',turn:'A',tries:0,phase:'wait',th:null,rolling:false,res:{A:null,B:null},out:null,last:null});
+const hex=s=>[...new TextEncoder().encode(s)].map(b=>b.toString(16).padStart(2,'0')).join('');
+function err(m){$('err').textContent=m}
+async function join(){
+ const code=$('code').value.trim().toLowerCase(),name=$('name').value.trim()||'プレイヤー';
+ if(!code)return err('合言葉を入力してください');
+ if(!db)return err('データベースに接続できません。ログインした状態でページを開いてください');
+ err('');$('join').disabled=true;
+ try{ref=db.doc('rooms/r'+hex(code));const s=await ref.get();
+  if(!s.exists){seat='A';await ref.set(fresh({A:{id:uid,name}}))}
+  else{const d=s.data(),p=d.p||{};
+   if(p.A&&p.A.id===uid)seat='A';else if(p.B&&p.B.id===uid)seat='B';
+   else if(!p.B){seat='B';await ref.update({p:{...p,B:{id:uid,name}},phase:'play',turn:d.parent,tries:0,rolling:false})}
+   else{$('join').disabled=false;return err('この部屋は満員です')}}
+  $('room').textContent='合言葉：'+code;first=true;curThrow=null;
+  $('lobby').classList.add('hidden');$('game').classList.remove('hidden');
+  if(!rend)init3d();else fit();
+  unsub=ref.onSnapshot(sn=>{if(sn.exists){S=sn.data();onState()}},e=>err('接続エラー'))
+ }catch(e){err('入室に失敗しました')}
+ $('join').disabled=false}
+function onState(){
+ if(first){first=false;curThrow=S.th?S.th.id:null;
+  if(S.rolling&&S.turn===seat&&!localRolling)ref.update({rolling:false,th:null})}
+ else if(S.th&&S.th.id!==curThrow){curThrow=S.th.id;if(S.th.by!==seat){pending=null;startSim(S.th.seed,null)}}
+ if(S.th&&S.th.faces&&S.th.by!==seat&&S.th.id===curThrow){if(simDone)applyFaces(S.th.faces);else pending=S.th.faces}
+ renderUI()}
+function renderUI(){if(!S)return;const me=seat,op=other(seat),on=S.p[op]?S.p[op].name:'相手';
+ $('n1').textContent=S.p[me].name+(S.parent===me?'（親）':'（子）');$('n2').textContent=on+(S.parent===op?'（親）':'（子）');
+ $('w1').textContent=S.w[me];$('w2').textContent=S.w[op];$('dr').textContent='引分 '+S.dr;
+ $('r1n').textContent='あなた';$('r2n').textContent=on;
+ $('r1').textContent=S.res[me]?S.res[me].t:'—';$('r2').textContent=S.res[op]?S.res[op].t:'—';
+ const act=$('act'),msg=$('msg'),big=$('big');act.classList.remove('hidden');big.textContent='';
+ const busy=S.rolling||!simDone;
+ if(S.phase==='wait'){msg.textContent='相手の入室を待っています…合言葉を伝えてください';act.classList.add('hidden');return}
+ if(S.phase==='done'){
+  big.textContent=S.out==='draw'?'引き分け':S.out===me?'あなたの勝ち！':'相手の勝ち…';big.style.color=S.out==='draw'?'var(--fg)':S.out===me?'var(--ok)':'var(--bad)';
+  msg.textContent='';act.textContent='再戦する';act.disabled=busy;act.onclick=rematch;return}
+ let m='';if(S.last&&!busy){const who=S.last.by===me?'あなた':on;m=who+'：'+S.last.faces.join('・')+' → '+S.last.t+(S.last.again?'（振り直し）':'')}
+ if(busy)m=(S.turn===me?'あなた':on)+'が振っています…';
+ else if(S.turn!==me)m+=(m?'　':'')+on+'の番です';
+ msg.textContent=m;
+ act.textContent='サイコロを振る（'+(S.tries+1)+'/3回目）';act.disabled=S.turn!==me||busy;act.onclick=roll;
+ if(S.turn!==me)act.classList.add('hidden')}
+function roll(){if(!S||S.turn!==seat||S.rolling||!simDone)return;
+ const seed=(Math.random()*4294967296)>>>0,id=Date.now()+'-'+seat,th={id,seed,by:seat,faces:null};
+ curThrow=id;localRolling=true;ref.update({th,rolling:true});
+ startSim(seed,async()=>{const f=readFaces(),role=roleOf(f),r=seat,tries=S.tries+1,u={th:{...th,faces:f},rolling:false};
+  const fin=role||(tries>=3?{s:0,t:'目なし'}:null);
+  u.last={by:r,faces:f,t:role?role.t:(fin?fin.t:'役なし'),again:!fin};
+  if(!fin)u.tries=tries;
+  else{const res={...S.res,[r]:fin};u.res=res;u.tries=0;
+   if(r===S.parent)u.turn=other(r);
+   else{const a=res[S.parent].s,b=fin.s,win=a===b?'draw':(a>b?S.parent:r);u.phase='done';u.out=win;
+    if(win==='draw')u.dr=S.dr+1;else u.w={...S.w,[win]:S.w[win]+1}}}
+  localRolling=false;await new Promise(r=>setTimeout(r,500));try{await ref.update(u)}catch(e){err('通信エラー')}})}
+function rematch(){if(!S||S.phase!=='done')return;const p=other(S.parent);
+ ref.update({phase:'play',round:S.round+1,parent:p,turn:p,tries:0,th:null,rolling:false,res:{A:null,B:null},out:null,last:null})}
+$('join').onclick=join;
+$('leave').onclick=()=>{if(unsub)unsub();unsub=null;S=null;sim=false;simDone=true;$('game').classList.add('hidden');$('lobby').classList.remove('hidden')};
+(async()=>{try{db=await claude.use('db')}catch(e){db=null}if(!db)err('ログインした状態でページを開くと対戦できます')})();
+</script></body></html>
